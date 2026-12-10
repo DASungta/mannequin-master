@@ -1,0 +1,15 @@
+# 不要把真人照片、原片和生成结果提交进来
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4a
+*.wav
+*.mp3
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.onnx
+__pycache__/
+.DS_Store
