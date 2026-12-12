@@ -7,6 +7,7 @@
 | 用途 | 节点 class_type | 关键参数 | 输入口（target_handle） | 验证状态 |
 |---|---|---|---|---|
 | 视频参考生成 | `Magi2ReferenceGenerate` | `prompt`、`resolution=1080p`、`aspect_ratio`（如 `21:9`）、`duration`（字符串，如 `"10"`；可选 4–30 秒）、`enable_audio=false`、`seed=-1` | `edge-in-video_1`（参考视频） | 已验证：单镜头、多镜头快切、去肖像版 |
+| 视频参考生成（备选） | `MinimaxH3ReferenceGenerate` | `prompt`、`resolution=768p`、`aspect_ratio`、`duration`（字符串，可选 5–15 秒） | `edge-in-video_1` | 已验证：单镜头。写法见 [minimax-h3.md](minimax-h3.md) |
 | 素材 | `LoadVideo` | `source`（上传后自动填） | — | — |
 | 不推荐 | `SeedanceFlash25OmniReferenceGenerate` | `use_assets=true`、`resolution=480p` | `edge-in-video_1` | 拒绝电影片段 |
 
@@ -40,6 +41,7 @@
 |---|---|---|
 | MAGI-2 Reference，1080p | 每秒 4（5 秒 20） | 2026-12-05 |
 | MAGI-2 Reference，1080p | 约每秒 7.5（4 秒 30，5 秒 37，10 秒 75，11 秒 82） | 2026-12-09 至 12-10 |
+| MiniMax H3 Reference，768p，参考 4 秒、输出 5 秒 | 88 | 2026-12-12 |
 | Seedance 2.5 Flash Omni Reference，480p 5 秒 | 68 | 2026-12-04 |
 
 价格变过一次，估价以最近一次的实际扣费为准。被审核拦下（`content.reference_blocked`、`content.copyright_blocked`）和取消的任务，预扣的积分会退回。

@@ -31,7 +31,9 @@ description: >-
 
 - 详细要求、怎么用最少的钱试一个新模型、平台拒绝电影片段时的退路，见 [references/capability.md](references/capability.md)。
 - 每个平台的接口、参数、价格和坑写在 `references/adapters/` 下。开工前先读用户所用平台的适配器；还没有的话，按 [references/adapters/README.md](references/adapters/README.md) 的模板，边试边写一份。
-- 已经跑通的：YouArt 上的 MAGI-2 Reference，见 [references/adapters/youart.md](references/adapters/youart.md)。
+- 已经跑通的：
+  - YouArt 上的 MAGI-2 Reference：单镜头、多镜头快切，见 [references/adapters/youart.md](references/adapters/youart.md)；
+  - MiniMax H3：只验证过单镜头，见 [references/adapters/minimax-h3.md](references/adapters/minimax-h3.md)。官方 API 的写法也在里面，按文档整理，没有直接调用过。
 
 ---
 
@@ -79,6 +81,7 @@ description: >-
 ### 3. 写提示词
 
 - 单镜头用模板第 1 节，一条参考里有多个镜头时用第 1b 节。
+- 模板里的【参考视频】按适配器换成这个模型认得的叫法：MAGI-2 写“参考视频”，H3 写 `Video 1`。
 - **多人用红白模**：一人纯红，其余纯白。认人只按衣服写，比如“穿浅色短褂的人在每一个镜头里都是红色”，不按“左边、右边”写，因为镜头一切位置就变了。
 - **每个人在整段时间里的状态都要写清楚**，尤其是“一直保持不动”的部分，比如“右臂从第一帧到最后一帧都平举着，不放下”。漏写的话，模型会自作主张放下手。多镜头、多段时，先写连戏表（模板第 2 节），确认每个切点两边的姿势能接上。
 - 道具颜色要和红、白、绿都分得开（比如深炭灰），否则会和手融成一片，看不清轨迹。
@@ -87,6 +90,7 @@ description: >-
 ### 4. 生成
 
 - 参数：分辨率尽量高，画幅和原片一致，时长取整秒，关掉生成音频。
+- 发起前确认参考视频已经作为素材传进去，选的是“参考生成”模式。没传进去时，有的模型不报错，直接按文字生成一段不相干的真人视频。
 - 先跑一段试水，验收通过再跑其余各段。
 - **白模不必完美。** 模型常会把源片真人的外观带进来，比如偏肤色的红、偏写实的脸，光改提示词压不住。只要动作时间点、站位、道具时机和剪辑点对，就算过。
 - 平台以版权为由拒绝时，换另一个视频参考生成模型，不要伪装片源。

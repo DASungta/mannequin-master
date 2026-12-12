@@ -1,6 +1,6 @@
 # mannequin-master · 白模制作
 
-> **English**: An agent skill and toolkit that turns a film or video clip (dialogue, fight, dance, fast multi-shot edits) into a "mannequin master": red/white matte plaster figures on a green screen. It keeps only the motion, blocking, timing, gaze and camera cuts, and removes the original actors' likeness, costumes and set. The workflow assumes a single model capability, video-reference generation, rather than any specific platform. Per-platform details live in adapter docs. Local scripts (ffmpeg, OpenCV, YOLO, RobustVideoMatting) handle shot detection, head-only de-identification, QA sheets, fixing shots whose red/white roles came out swapped, multi-segment stitching, shot removal and audio muxing. Docs are in Chinese.
+> **English**: An agent skill and toolkit that turns a film or video clip (dialogue, fight, dance, fast multi-shot edits) into a "mannequin master": red/white matte plaster figures on a green screen. It keeps only the motion, blocking, timing, gaze and camera cuts, and removes the original actors' likeness, costumes and set. The workflow assumes a single model capability, video-reference generation, rather than any specific platform. Per-platform details live in adapter docs. Local scripts (ffmpeg, OpenCV, YOLO, RobustVideoMatting) handle shot detection, head-only de-identification, QA sheets, fixing shots whose red/white roles came out swapped, multi-segment stitching, shot removal and audio muxing. Docs are in Chinese; the MiniMax H3 adapter includes an [English checklist](skills/mannequin-master/references/adapters/minimax-h3.md#english-checklist).
 
 把电影或视频里的一段表演做成**白模**：红白两色的哑光石膏素体，站在绿幕前，只保留动作、走位、节奏、视线和剪辑点。原演员的长相、服装和布景全部去掉。
 
@@ -25,7 +25,10 @@
 
 ## 不绑定平台
 
-整个流程只依赖一种生成能力：**视频参考生成**。输入参考视频和文字，输出严格跟随参考视频动作和剪辑点的新视频。每个平台怎么调用、多少钱、有哪些坑，写在 `references/adapters/` 下。目前已跑通的是 YouArt 的 MAGI-2 Reference。
+整个流程只依赖一种生成能力：**视频参考生成**。输入参考视频和文字，输出严格跟随参考视频动作和剪辑点的新视频。每个平台怎么调用、多少钱、有哪些坑，写在 `references/adapters/` 下。目前已跑通的：
+
+- YouArt 的 MAGI-2 Reference：单镜头、多镜头快切。
+- MiniMax H3：单镜头（在 YouArt 上验证）。直接调官方 API 的写法和排查清单见 [minimax-h3.md](skills/mannequin-master/references/adapters/minimax-h3.md)。
 
 ## 目录
 
@@ -36,7 +39,7 @@ skills/mannequin-master/
 │   ├── capability.md           视频参考生成的要求、试新模型的方法、退路
 │   ├── prompt-templates.md     单镜头、多镜头快切的白模提示词，连戏表
 │   ├── pitfalls.md             按症状查问题
-│   └── adapters/               平台适配器（README.md 是模板，youart.md 已验证）
+│   └── adapters/               平台适配器（README.md 是模板；youart.md、minimax-h3.md）
 ├── scripts/
 │   ├── new_shot.sh             新建工作目录和记录模板
 │   ├── scene_cuts.sh           列切点、出接触表

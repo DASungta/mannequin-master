@@ -30,6 +30,13 @@ import numpy as np
 import cv2
 from ultralytics import YOLO
 
+# Windows 控制台不是 UTF-8 时，打印中文不要报错退出
+for _s in (sys.stdout, sys.stderr):
+    _s.reconfigure(errors="replace")
+
+# 读写两边都要加，否则 RGB 往返一次整帧会暗约 1 个亮度单位
+ACCURATE = "scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp"
+
 GREEN = np.array([0, 177, 64], np.float32)
 RED = np.array([210, 30, 30], np.float32)
 WHITE = np.array([230, 230, 230], np.float32)
@@ -44,7 +51,8 @@ def probe(path):
 
 
 def read_frames(path, w, h):
-    rd = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    rd = subprocess.Popen(["ffmpeg", "-v", "error", "-i", path, "-vf", ACCURATE + ",format=rgb24",
+                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                           stdout=subprocess.PIPE)
     while True:
         buf = rd.stdout.read(w * h * 3)
@@ -168,7 +176,7 @@ def main():
     # ---------- 第 2 遍：上色 ----------
     wr = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
                            "-s", f"{w}x{h}", "-r", fps, "-i", "-", "-c:v", "libx264", "-crf", "14",
-                           "-preset", "medium", "-pix_fmt", "yuv420p", a.dst], stdin=subprocess.PIPE)
+                           "-preset", "medium", "-vf", ACCURATE + ",format=yuv420p", "-pix_fmt", "yuv420p", a.dst], stdin=subprocess.PIPE)
     if a.mode == "face":
         # 只遮脸：原画面不动，头部（含头发）圆内整块重度模糊成一团。
         # 姿态漏检某个人时（侧脸、被手挡住），逐个沿用同一镜头里前几帧这个头的位置，最多 6 帧，避免脸闪出来。

@@ -9,10 +9,17 @@
   python swap_colors.py 白模.mp4 输出.mp4 --ranges 124-250 [--ranges 300-340]
   帧段是左闭右开的帧号，按白模视频自己的帧率数。
 """
-import argparse, json, subprocess
+import argparse, json, subprocess, sys
 import numpy as np
 import cv2
 from ultralytics import YOLO
+
+# Windows 控制台不是 UTF-8 时，打印中文不要报错退出
+for _s in (sys.stdout, sys.stderr):
+    _s.reconfigure(errors="replace")
+
+# 读写两边都要加，否则 RGB 往返一次整帧会暗约 1 个亮度单位
+ACCURATE = "scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp"
 
 RED = np.array([210, 30, 30], np.float32)
 WHITE_V = 232.0
@@ -59,11 +66,12 @@ def main():
                                             "stream=width,height,r_frame_rate", "-of", "json", a.src]))["streams"][0]
     w, h, fps = s["width"], s["height"], s["r_frame_rate"]
     seg = YOLO(a.seg_model)
-    rd = subprocess.Popen(["ffmpeg", "-v", "error", "-i", a.src, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    rd = subprocess.Popen(["ffmpeg", "-v", "error", "-i", a.src, "-vf", ACCURATE + ",format=rgb24",
+                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                           stdout=subprocess.PIPE)
     wr = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
                            "-r", fps, "-i", "-", "-c:v", "libx264", "-crf", "14", "-preset", "medium",
-                           "-pix_fmt", "yuv420p", a.dst], stdin=subprocess.PIPE)
+                           "-vf", ACCURATE + ",format=yuv420p", "-pix_fmt", "yuv420p", a.dst], stdin=subprocess.PIPE)
     n = 0
     while True:
         buf = rd.stdout.read(w * h * 3)
