@@ -13,3 +13,13 @@
 *.onnx
 __pycache__/
 .DS_Store
+
+# 动捕中间结果和模型：可能含 SMPL-X 网格或原片派生数据，不进版本库
+*.npz
+*.pt
+*.pkl
+*.blend
+*.blend1
+*.fbx
+*.bvh
+*.glb

@@ -1,6 +1,6 @@
 # mannequin-master · 白模制作
 
-> **English**: An agent skill and toolkit that turns a film or video clip (dialogue, fight, dance, fast multi-shot edits) into a "mannequin master": red/white matte plaster figures on a green screen. It keeps only the motion, blocking, timing, gaze and camera cuts, and removes the original actors' likeness, costumes and set. The workflow assumes a single model capability, video-reference generation, rather than any specific platform. Per-platform details live in adapter docs. Local scripts (ffmpeg, OpenCV, YOLO, RobustVideoMatting) handle shot detection, head-only de-identification, QA sheets, fixing shots whose red/white roles came out swapped, multi-segment stitching, shot removal and audio muxing. Docs are in Chinese; the MiniMax H3 adapter includes an [English checklist](skills/mannequin-master/references/adapters/minimax-h3.md#english-checklist).
+> **English**: An agent skill and toolkit that turns a film or video clip (dialogue, fight, dance, fast multi-shot edits) into a "mannequin master": red/white matte plaster figures on a green screen. It keeps only the motion, blocking, timing, gaze and camera cuts, and removes the original actors' likeness, costumes and set. The workflow assumes a single model capability, video-reference generation, rather than any specific platform. Per-platform details live in adapter docs. Local scripts (ffmpeg, OpenCV, YOLO, RobustVideoMatting) handle shot detection, head-only de-identification, QA sheets, fixing shots whose red/white roles came out swapped, multi-segment stitching, shot removal and audio muxing. The `mocap/` folder adds a downstream step: it turns a finished mannequin clip into 3D motion (GVHMR → Blender FBX/BVH) and retargets it onto rigged characters in any Blender set (non-commercial only; see [mocap/README.md](mocap/README.md)). Docs are in Chinese; the MiniMax H3 adapter includes an [English checklist](skills/mannequin-master/references/adapters/minimax-h3.md#english-checklist).
 
 把电影或视频里的一段表演做成**白模**：红白两色的哑光石膏素体，站在绿幕前，只保留动作、走位、节奏、视线和剪辑点。原演员的长相、服装和布景全部去掉。
 
@@ -30,6 +30,10 @@
 - YouArt 的 MAGI-2 Reference：单镜头、多镜头快切。
 - MiniMax H3：单镜头（在 YouArt 上验证）。直接调官方 API 的写法和排查清单见 [minimax-h3.md](skills/mannequin-master/references/adapters/minimax-h3.md)。
 
+## 下游：白模动捕
+
+白模做好之后，可以用 [`mocap/`](mocap/README.md) 把它变成 3D 动作：GVHMR 在本地解出两个人的身体动作，贴回画面、补手型，导出 Blender 工程和 FBX、BVH，再套到 Mixamo 骨架的角色上，放进任意 Blender 场景按原片机位渲染。全部用免费工具在本地跑，需要 NVIDIA 显卡；因为 GVHMR 和 SMPL-X 的许可，只能非商业使用。
+
 ## 目录
 
 ```
@@ -52,6 +56,10 @@ skills/mannequin-master/
 │   ├── compare_stack.sh        原片 / 白模上下叠成对照视频
 │   └── mux_audio.sh            合回原配音
 └── templates/shot-plan.md      记录模板（切点表、动作表、连戏表、每轮记录）
+
+mocap/                          白模动捕（说明见 mocap/README.md）
+├── scripts/                    mm_gvhmr / mm_fit / mm_hands / mm_to_blender / mm_dump / mm_stage / mm_retarget
+└── examples/hands.example.json 手型和手腕朝向的标注示例
 ```
 
 ## 安装
@@ -88,3 +96,5 @@ ln -s ~/projects/mannequin-master/skills/mannequin-master ~/.claude/skills/manne
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。白模提示词的骨架改编自 [gnipbao/video-to-mannequin](https://github.com/gnipbao/video-to-mannequin)（MIT）。运行时用到的 ultralytics（AGPL-3.0）和 RobustVideoMatting 权重（GPL-3.0）不随本仓库分发，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+`mocap/scripts/mm_gvhmr.py` 改编自 GVHMR，按 GVHMR 的非商用许可发布，不适用 MIT。`mocap/` 其余脚本按 MIT 发布，但运行依赖 GVHMR 和 SMPL-X，两者都只许非商业使用，见 [mocap/README.md](mocap/README.md#许可)。
