@@ -24,6 +24,14 @@ face 模式之后要逐镜头检查漏糊（侧脸、被手挡住的脸姿态常
   --cuts        剪辑点帧号（新镜头的第一帧，按输入视频自己的帧率从 0 数），逗号分隔；不给就按帧差自动找
   默认 --mode face。有 CUDA 显卡时快很多，没有也能在 CPU 上跑（慢）。
   --shot-color  强制某个镜头（从 0 数）里所有人用同一种颜色，用来修单人镜头的误判
+
+face 模式常用的调整（都只改第 2 遍，配合 --cache 可以反复试，不用重新检测）：
+  --pose-sizes 640,960,1280   多个输入尺寸各检测一遍再合并。人物占满画面（近景、竖幅半身）时，
+                              只用 1280 反而会漏掉最大的那个人。换这个参数要删掉旧缓存。
+  --fill-gap 25               同一个头前后两次检测之间的缺口（不超过这么多帧）按直线补上；0 为关闭
+  --face-scale-shot 2=0.95    某个镜头单独收小或放大头部圆（举在耳边的手、手机被一起糊掉时收小）
+  --head-zone x0,y0,x1,y1     只保留中心落在这个框里的头，用来去掉误检到身体上的“头”
+跑完会打印“没有任何头部的帧”，对着接触表核实这些帧是真的没人，还是漏检。
 """
 import argparse, json, os, subprocess, sys
 import numpy as np
@@ -61,19 +69,90 @@ def read_frames(path, w, h):
     rd.wait()
 
 
-def head_circles(pose_res, scale):
+def head_cands(pose_res, scale, box_floor):
+    """每个人一条：(置信度, 人框, (cx, cy, 半径))。"""
     out = []
     if pose_res.keypoints is None or len(pose_res.keypoints) == 0: return out
-    for k in pose_res.keypoints.data.cpu().numpy():
+    kps = pose_res.keypoints.data.cpu().numpy()
+    boxes = pose_res.boxes.xyxy.cpu().numpy(); confs = pose_res.boxes.conf.cpu().numpy()
+    for k, b, cf in zip(kps, boxes, confs):
         pts = k[:5]; ok = pts[:, 2] > 0.3
         if ok.sum() < 2: continue
         c = pts[ok, :2].mean(0)
         spread = np.linalg.norm(pts[ok, :2] - c, axis=1).max()
         sh = k[5:7]
         sw = np.linalg.norm(sh[0, :2] - sh[1, :2]) if (sh[:, 2] > 0.3).all() else 0
-        rad = max(spread * 2.2, sw * 0.42, 18) * scale
-        out.append((float(c[0]), float(c[1] - rad * 0.15), float(rad)))
+        # 近景只露出两三个脸部关键点、肩膀又出画时，上面两项都会估小，按人框给一个下限
+        floor = min((b[2] - b[0]) * 0.2, (b[3] - b[1]) * 0.1) if box_floor else 0
+        rad = max(spread * 2.2, sw * 0.42, floor, 18) * scale
+        out.append((float(cf) * float(pts[:, 2].mean()), b, (float(c[0]), float(c[1] - rad * 0.15), float(rad))))
     return out
+
+
+def _iou(a, b):
+    x0, y0, x1, y1 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])
+    return inter / (area(a) + area(b) - inter + 1e-6)
+
+
+def detect_heads(pose, bgr, sizes, scale):
+    """一帧里所有头部圆 [(cx, cy, 半径)]。
+
+    一个尺寸：和早期版本完全一样。多个尺寸：每个尺寸各检测一遍，同一个人只留置信度最高的那条。
+    姿态模型对“占满画面的人”和“远处的小人”各有偏好的输入尺寸，合并后两头都不漏。
+    """
+    multi = len(sizes) > 1
+    cands = []
+    for s in sizes:
+        cands += head_cands(pose.predict(bgr, conf=0.2, imgsz=s, verbose=False)[0], scale, multi)
+    if not multi: return [c[2] for c in cands]
+    cands.sort(key=lambda t: -t[0]); keep = []
+    for x in cands:
+        if all(_iou(x[1], y[1]) < 0.55 and
+               np.hypot(x[2][0] - y[2][0], x[2][1] - y[2][1]) > 0.5 * max(x[2][2], y[2][2]) for y in keep):
+            keep.append(x)
+    return [k[2] for k in keep]
+
+
+def fill_gaps(frames, max_gap):
+    """把同一个头前后两次检测之间的缺口按直线补上（只在同一个镜头里，缺口不超过 max_gap 帧）。
+
+    侧脸、转身、被手挡住时姿态会连着漏几帧到十几帧；前后都检测到了，中间的位置就能补出来。
+    返回补了多少处。
+    """
+    live, done = [], []   # 每条轨迹：[(帧号, (cx, cy, 半径)), …]
+    for n, f in enumerate(frames):
+        hs = [tuple(h) for h in f["heads"]]; used = set()
+        still = []
+        for t in live: (still if n - t[-1][0] <= max_gap else done).append(t)
+        live = still
+        for t in sorted(live, key=lambda t: n - t[-1][0]):   # 刚断的轨迹先挑
+            ln, lh = t[-1]; gap = n - ln
+            if frames[ln]["shot"] != f["shot"]: continue
+            best = min(((np.hypot(x[0] - lh[0], x[1] - lh[1]), i) for i, x in enumerate(hs)
+                        if i not in used and 0.5 < x[2] / lh[2] < 2), default=None)
+            if best and best[0] < lh[2] * (0.8 + 0.12 * gap):
+                t.append((n, hs[best[1]])); used.add(best[1])
+        for i, x in enumerate(hs):
+            if i not in used: live.append([(n, x)])
+    filled = 0
+    for t in live + done:
+        for (a, p), (b, q) in zip(t, t[1:]):
+            for j in range(a + 1, b):
+                u = (j - a) / (b - a)
+                frames[j]["heads"] = list(frames[j]["heads"]) + [tuple(p[i] * (1 - u) + q[i] * u for i in range(3))]
+                filled += 1
+    return filled
+
+
+def frame_ranges(nums):
+    """[3,4,5,9] → '3-5, 9'"""
+    out = []
+    for n in nums:
+        if out and n == out[-1][1] + 1: out[-1][1] = n
+        else: out.append([n, n])
+    return ", ".join(f"{a}-{b}" if b > a else str(a) for a, b in out)
 
 
 def main():
@@ -94,8 +173,17 @@ def main():
     ap.add_argument("--mode", choices=["color", "face"], default="face",
                     help="color：整个人涂红/白色块；face：只把头部（含头发）重度模糊，其余保留原画面")
     ap.add_argument("--face-scale", type=float, default=1.25, help="face 模式下头部圆的放大系数")
+    ap.add_argument("--face-scale-shot", default="", help="按镜头（从 0 数）单独指定放大系数，例 2=0.95,3=0.8；"
+                    "近景里默认的圆会盖住举在耳边的手和道具时，用它收小")
+    ap.add_argument("--pose-sizes", default=None,
+                    help="姿态检测的输入尺寸，逗号分隔，例 640,960,1280；默认只用 --imgsz。人物占满画面时用多个尺寸")
+    ap.add_argument("--fill-gap", type=int, default=25,
+                    help="同一个头前后两次检测之间不超过这么多帧的缺口，按直线补上；0 为关闭")
+    ap.add_argument("--head-zone", default="",
+                    help="x0,y0,x1,y1（像素）：只保留中心落在框里的头，用来去掉误检到身体上的头")
     ap.add_argument("--debug", default=None)
     a = ap.parse_args()
+    pose_sizes = [int(x) for x in a.pose_sizes.split(",")] if a.pose_sizes else [a.imgsz]
 
     w, h, fps = probe(a.src)
     seg = YOLO(a.seg_model); pose = YOLO(a.pose_model)
@@ -122,7 +210,7 @@ def main():
         # face 模式只用头部位置，跳过分割和跟踪（省一半时间）
         r = None if a.mode == "face" else seg.track(bgr, classes=[0], conf=a.conf, imgsz=a.imgsz, retina_masks=True,
                                                     persist=True, tracker="bytetrack.yaml", verbose=False)[0]
-        heads = head_circles(pose.predict(bgr, conf=0.2, imgsz=a.imgsz, verbose=False)[0], a.head_scale)
+        heads = detect_heads(pose, bgr, pose_sizes, a.head_scale)
         hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
         Hh, S, V = hsv[..., 0].astype(np.float32) * 2, hsv[..., 1] / 255.0, hsv[..., 2].astype(np.float32)
         headmask = np.zeros((h, w), np.uint8)
@@ -148,6 +236,20 @@ def main():
 
     if a.cache and not cached:
         pickle.dump(frames, open(a.cache, "wb"))
+
+    # ---------- 头部清理：去误检、补缺口（缓存里存的是清理前的原始检测，可以换参数反复试） ----------
+    if a.head_zone:
+        zx0, zy0, zx1, zy1 = (float(v) for v in a.head_zone.split(","))
+        dropped = 0
+        for f in frames:
+            keep = [hd for hd in f["heads"] if zx0 <= hd[0] <= zx1 and zy0 <= hd[1] <= zy1]
+            dropped += len(f["heads"]) - len(keep); f["heads"] = keep
+        print(f"--head-zone 去掉了 {dropped} 个框外的头", file=sys.stderr)
+    if a.fill_gap > 0:
+        print(f"--fill-gap 补了 {fill_gaps(frames, a.fill_gap)} 处", file=sys.stderr)
+    empty = [i for i, f in enumerate(frames) if not f["heads"]]
+    if empty:
+        print(f"没有任何头部的帧（共 {len(empty)} 帧，对着接触表核实是没人还是漏检）：{frame_ranges(empty)}", file=sys.stderr)
 
     # ---------- 轨迹投票 ----------
     acc = {}
@@ -180,6 +282,7 @@ def main():
     if a.mode == "face":
         # 只遮脸：原画面不动，头部（含头发）圆内整块重度模糊成一团。
         # 姿态漏检某个人时（侧脸、被手挡住），逐个沿用同一镜头里前几帧这个头的位置，最多 6 帧，避免脸闪出来。
+        shot_scale = {int(k): float(v) for k, v in (x.split("=") for x in a.face_scale_shot.split(",") if x)}
         kept, last_shot = [], -1   # [(cx, cy, rad, 已沿用帧数)]
         for f, rgb in zip(frames, read_frames(a.src, w, h)):
             cur = [tuple(hd) for hd in f["heads"]]
@@ -191,14 +294,15 @@ def main():
             heads = [(cx, cy, rad) for cx, cy, rad, _ in kept]
             out = rgb.astype(np.float32)
             for cx, cy, rad in heads:
-                R = rad * a.face_scale
+                R = rad * shot_scale.get(f["shot"], a.face_scale)
+                blk = max(48, int(R / 2.5))   # 色块随头部大小放大，否则近景大脸还能看出眉眼
                 x0, y0 = int(max(cx - 2 * R, 0)), int(max(cy - 2 * R, 0))
                 x1, y1 = int(min(cx + 2 * R, w)), int(min(cy + 2 * R, h))
                 if x1 <= x0 or y1 <= y0: continue
                 patch = out[y0:y1, x0:x1]
                 # 缩到很小再放大：等效于极重的模糊，但不受核大小拖慢
                 ph, pw = patch.shape[:2]
-                tiny = cv2.resize(patch, (max(pw // 48, 2), max(ph // 48, 2)), interpolation=cv2.INTER_AREA)
+                tiny = cv2.resize(patch, (max(pw // blk, 2), max(ph // blk, 2)), interpolation=cv2.INTER_AREA)
                 flat = cv2.GaussianBlur(cv2.resize(tiny, (pw, ph), interpolation=cv2.INTER_LINEAR), (0, 0), 3)
                 hm = np.zeros((y1 - y0, x1 - x0), np.float32)
                 cv2.circle(hm, (int(cx - x0), int(cy - y0)), int(R), 1.0, -1)
