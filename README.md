@@ -30,6 +30,45 @@
 - YouArt 的 MAGI-2 Reference：单镜头、多镜头快切、一条 15 秒的多人群舞和二十多人的群戏，横幅和竖幅。
 - MiniMax H3：单镜头（在 YouArt 上验证）。直接调官方 API 的写法和排查清单见 [minimax-h3.md](skills/mannequin-master/references/adapters/minimax-h3.md)。
 
+## 做过哪些片子
+
+都是实际跑通、和原片逐帧对照过的类型：
+
+| 类型 | 情况 |
+|---|---|
+| 单镜头对话、施法这类小幅度动作 | 口型节奏、视线、道具时机都能跟上 |
+| 多镜头快切的打斗（10 秒 8 个镜头） | 剪辑点全部保留；个别镜头红白整镜对调，用 `swap_matrix.py` 在本地换回 |
+| 俯拍长镜头群戏（14 秒，1 个主角加约 25 人） | 一条跑完，一次做对，全程只有 1 个红色素体 |
+| 竖幅群舞（15 秒，6–7 人，镜头快速推拉） | 一条跑完，一次做对；每人一根拐杖的那条，道具数量和轨迹也对 |
+| 翻越栏杆、楼梯扶手 | 栏杆和扶手保留成灰色简模，动作有着力点 |
+
+做不到、要事先知道的：
+
+- 糊过头的片段，表情和口型不跟原片，只能照提示词来。
+- 红色素体几乎每次都偏砖红或偏橙，要用 `fix_red.sh` 在本地校。
+- 后排的小人，手型和手里的道具偶尔和原片有出入。
+- 头发、裙摆这类甩动的东西会被去掉，只剩身体的动作。
+
+## 脚本速查
+
+一条片子从头到尾大致是这几条命令（`S` 是 `skills/mannequin-master/scripts`）：
+
+```bash
+bash $S/new_shot.sh 我的白模                      # 建目录和记录模板
+bash $S/scene_cuts.sh 源/原片.mp4 分析            # 列切点、出接触表，对着画面核实
+python $S/hard_cut.py 素材/无声.mp4 素材/无声_硬切.mp4 --drop 130-132   # 有叠化转场时；硬切落在第 131 帧
+python $S/precolor.py 素材/无声_硬切.mp4 素材/糊头.mp4 --cuts 131 --cache 分析/heads.pkl \
+       --pose-sizes 640,960,1280                  # 近景看得清脸时：只糊头（GPU）
+# ……把参考视频和提示词交给视频参考模型，拿回 视频/白模v1.mp4……
+bash $S/compare_sheet.sh 素材/无声_硬切.mp4 视频/白模v1.mp4 分析/对比.png 0 0 4   # 逐帧对照
+bash $S/fix_red.sh 视频/白模v1.mp4 分析/试样 --preview 6       # 先看一帧校色效果
+bash $S/fix_red.sh 视频/白模v1.mp4 视频/白模_无声.mp4 --frames 375   # 校红并剪回原长
+bash $S/mux_audio.sh 视频/白模_无声.mp4 素材/带原声.mp4 视频/白模_带原声.mp4
+bash $S/compare_stack.sh 视频/对比.mp4 --audio 素材/带原声.mp4 素材/带原声.mp4 视频/白模_无声.mp4
+```
+
+每一步什么时候需要、参数怎么定、出了问题怎么查，见 [SKILL.md](skills/mannequin-master/SKILL.md) 和 [pitfalls.md](skills/mannequin-master/references/pitfalls.md)。
+
 ## 下游：白模动捕
 
 白模做好之后，可以用 [`mocap/`](mocap/README.md) 把它变成 3D 动作：GVHMR 在本地解出两个人的身体动作，贴回画面、补手型，导出 Blender 工程和 FBX、BVH，再套到 Mixamo 骨架的角色上，放进任意 Blender 场景按原片机位渲染。全部用免费工具在本地跑，需要 NVIDIA 显卡；因为 GVHMR 和 SMPL-X 的许可，只能非商业使用。
@@ -81,7 +120,7 @@ ln -s ~/projects/mannequin-master/skills/mannequin-master ~/.claude/skills/manne
 ## 依赖
 
 - ffmpeg 和 ffprobe（建议 6.0 以上）。不在 `PATH` 上时，设置环境变量 `FFMPEG_DIR`。
-- bash 3.2 以上（macOS 自带的就行）、Python 3.9 以上。
+- bash 3.2 以上（macOS 自带的就行）、Python 3.9 以上。大部分脚本只需要这两样加 ffmpeg，包括 `hard_cut.py`、`fix_red.sh`、`compare_sheet.sh`。
 - GPU 脚本（`precolor.py`、`swap_matrix.py`、`swap_colors.py`）：
   - 需要 PyTorch、ultralytics、opencv-python-headless、numpy；
   - `swap_matrix.py` 另需 [RobustVideoMatting](https://github.com/PeterL1n/RobustVideoMatting) 的 `rvm_resnet50_fp32.torchscript`，自行下载；
@@ -95,6 +134,17 @@ ln -s ~/projects/mannequin-master/skills/mannequin-master ~/.claude/skills/manne
 - 提示词里不写原作角色名和演员名。
 
 这个仓库不包含任何电影画面或生成视频。用 `new_shot.sh` 建的目录自带 `.gitignore`，原片和视频不会进版本库。
+
+## 更新记录
+
+- **2026-12-20**：写回四条新片子的经验（两段翻栏杆、一段俯拍群戏、两段竖幅群舞）。
+  - 新脚本：`hard_cut.py`（叠化改硬切）、`fix_red.sh`（红色校正）、`compare_sheet.sh`（逐帧对照图）。
+  - `precolor.py`：多尺度检测、按轨迹补缺口、去掉身体上的误检、按镜头调糊头范围；近景大脸糊得更彻底。
+  - `blur_face_span.sh`：框可以伸出画面；`compare_stack.sh`：竖幅自动左右并排。
+  - 文档：能一条跑完就不分段；提示词模板新增群戏、手持道具、镜头推拉、舞台灯光的现成句子。
+- **2026-12-15**：新增 `mocap/`，白模视频 → 3D 动作 → Blender。
+- **2026-12-12**：新增 MiniMax H3 适配器；修正脚本的色彩偏差和 Windows 上的崩溃。
+- **2026-12-11**：首个公开版本。
 
 ## 许可
 
